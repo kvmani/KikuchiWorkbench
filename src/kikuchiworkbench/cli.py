@@ -30,14 +30,12 @@ def _print_json(d) -> None:
 
 
 def _geometry_args(a) -> dict | None:
-    if a.pc is None:
-        return None
-    g = {"pc": a.pc, "pc_convention": a.pc_convention}
+    g = {} if a.pc is None else {"pc": a.pc, "pc_convention": a.pc_convention}
     for k in ("binning", "px_size", "sample_tilt", "tilt"):
         v = getattr(a, k, None)
         if v is not None:
             g[k] = v
-    return g
+    return g or None
 
 
 def cmd_inspect(a) -> int:
@@ -45,7 +43,7 @@ def cmd_inspect(a) -> int:
 
     scan = load_scan(a.scan, nav_shape=tuple(a.nav_shape) if a.nav_shape else None, step=a.step,
                      grid_type=a.grid_type, geometry=_geometry_args(a), companion=a.companion,
-                     prefer_raw=not a.processed, lazy=True)
+                     scan_group=a.scan_group, prefer_raw=not a.processed, lazy=True)
     s = scan.summary()
     if a.json:
         _print_json(s)
@@ -320,12 +318,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--nav-shape", type=int, nargs=2, metavar=("ROWS", "COLS"))
     s.add_argument("--step", type=float)
     s.add_argument("--grid-type", choices=["square", "hexagonal", "points"])
+    s.add_argument("--scan-group", help="scan group in the scan or H5OINA companion")
     s.add_argument("--companion", help="H5OINA providing geometry for a .ebsp file")
     s.add_argument("--processed", action="store_true", help="read processed instead of raw patterns")
     s.add_argument("--pc", type=float, nargs=3)
     s.add_argument("--pc-convention", default="bruker", choices=["bruker", "tsl", "oxford", "emsoft", "emsoft4"])
     s.add_argument("--binning", type=int)
     s.add_argument("--px-size", type=float)
+    s.add_argument("--tilt", type=float)
     s.add_argument("--sample-tilt", type=float)
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_inspect)

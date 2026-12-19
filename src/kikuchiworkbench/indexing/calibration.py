@@ -16,6 +16,8 @@ from dataclasses import replace
 
 import numpy as np
 
+from ..conventions import pc_is_plausible
+from ..errors import MissingMetadataError
 from .preprocessing import signal_metric
 
 
@@ -106,6 +108,8 @@ def calibrate_pc(scan, master, preprocessor, n_points: int = 16, resolution_deg:
 
 
 def apply_calibration(scan, cal: dict):
+    if not pc_is_plausible(cal["detector"].pc):
+        raise MissingMetadataError("Calibration produced an invalid projection centre.")
     s = replace(scan, detector=cal["detector"], geometry_source="calibrated")
     s.metadata = {**scan.metadata, "pc_calibration": {k: v for k, v in cal.items() if k != "detector"}}
     return s

@@ -26,4 +26,4 @@ Name: "{group}\KikuchiWorkbench"; Filename: "{app}\KikuchiWorkbench.exe"
 Name: "{group}\KikuchiWorkbench command prompt"; Filename: "{cmd}"; Parameters: "/K cd /d ""{app}"" && kwb --help"
 
 [Run]
-Filename: "{app}\kwb.exe"; Parameters: "demo --jobs ""{localappdata}\KikuchiWorkbench\demo_jobs"" --rows 3 --cols 3 --resolution 6 --quiet"; Description: "Run the offline self-check demo"; Flags: postinstall skipifsilent runhidden
+Filename: "{app}\kwb.exe"; Parameters: "demo --jobs ""{localappdata}\KikuchiWorkbench\demo_jobs"" --rows 3 --cols 3 --resolution 6 --quiet"; Description: "Run the offline installation smoke test"; Flags: postinstall skipifsilent runhidden

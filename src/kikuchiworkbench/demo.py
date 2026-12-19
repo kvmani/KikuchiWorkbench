@@ -78,6 +78,7 @@ def evaluate(result, truth: dict) -> dict:
     if n_ph > 1:
         other = np.where(np.arange(n_ph)[None] == ph_true[:, None], -np.inf, result.per_phase_best).max(axis=1)
         margin_sign_correct = float(np.mean(result.per_phase_best[np.arange(n), ph_true] > other))
+    within = np.isfinite(mis) & (mis <= 5.0)
     return {
         "n_points": int(n),
         "phase_accuracy_of_all": float(correct_phase.mean()),
@@ -86,7 +87,8 @@ def evaluate(result, truth: dict) -> dict:
         "confusion_rows_true_cols_pred_amb_unidx": conf.tolist(),
         "median_misorientation_deg": float(np.nanmedian(mis)) if np.isfinite(mis).any() else None,
         "max_misorientation_deg": float(np.nanmax(mis)) if np.isfinite(mis).any() else None,
-        "fraction_within_5deg": float(np.mean(np.nan_to_num(mis, nan=999) <= 5.0)),
+        "orientation_outliers_5deg": int(np.count_nonzero(~within)),
+        "fraction_within_5deg": float(within.mean()),
     }
 
 
@@ -125,6 +127,7 @@ def run_demo(jobs_root: str | os.PathLike = "kwb_jobs", n_rows: int = 6, n_cols:
         result = run_indexing(cfg, job=j)
         truth2 = read_fixture_truth(fixture)
         report = evaluate(result, truth2)
+        report["check"] = "offline workflow smoke test"
         report["resolution_deg"] = resolution_deg
         report["masters"] = {n: p for n, p in zip(names, master_paths, strict=True)}
         report["kinematical"] = bool(two_phase)
@@ -135,7 +138,7 @@ def run_demo(jobs_root: str | os.PathLike = "kwb_jobs", n_rows: int = 6, n_cols:
             report["passed"] = bool(med is not None and med <= resolution_deg
                                     and report["confident_wrong_phase"] == 0)
         else:
-            report["pass_rule"] = "median misorientation <= resolution and >= 90% correctly indexed"
+            report["pass_rule"] = "median misorientation <= resolution and >= 90% correct phase labels"
             report["passed"] = bool(med is not None and med <= resolution_deg
                                     and report["phase_accuracy_of_all"] >= 0.9)
         result.manifest.results["demo_evaluation"] = report

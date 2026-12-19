@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import struct
 import warnings
 from pathlib import Path
@@ -17,6 +18,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
+from ..conventions import DetectorShape, pc_is_plausible, to_bruker
 from ..errors import MissingMetadataError, UnsupportedFormatError
 from .detect import FIXTURE_FORMAT_NAME, FormatInfo, detect_format
 from .scan import (
@@ -54,26 +56,18 @@ def _h5_scalar(obj, default=None):
     return v
 
 
-def _pc_is_plausible(pc_bruker: np.ndarray) -> bool:
-    pc = np.asarray(pc_bruker, dtype=float).reshape(-1, 3)
-    return bool(
-        np.all(np.isfinite(pc))
-        and np.all(pc[:, 2] > 0.05)
-        and np.all(np.abs(pc[:, :2] - 0.5) < 1.5)
-    )
-
-
 def _apply_user_geometry(scan: ScanData, geometry: dict | None) -> ScanData:
     """Override detector geometry with user-supplied values (recorded)."""
-    if not geometry:
-        if not _pc_is_plausible(scan.detector.pc):
+    if not geometry or "pc" not in geometry:
+        if not pc_is_plausible(scan.detector.pc):
             scan.geometry_source = GEOMETRY_MISSING
             scan.warnings.append(
                 "Projection centre is missing or implausible in the file. Supply a calibrated "
                 "PC (pc + pc_convention) before indexing; results with a placeholder PC are "
                 "not meaningful."
             )
-        return scan
+        if not geometry:
+            return scan
     det = scan.detector
     kw = {
         "shape": det.shape,
@@ -85,13 +79,23 @@ def _apply_user_geometry(scan: ScanData, geometry: dict | None) -> ScanData:
         "sample_tilt": geometry.get("sample_tilt", det.sample_tilt),
     }
     if "pc" in geometry:
-        kw["pc"] = geometry["pc"]
+        try:
+            pc = np.asarray(geometry["pc"], dtype=float)
+        except (ValueError, TypeError) as exc:
+            raise MissingMetadataError("Expected numeric projection centre triples.") from exc
+        if pc.shape not in ((3,), (1, 3), (scan.n_points, 3)):
+            raise MissingMetadataError("Supply one projection centre triple or one per scan point.")
+        kw["pc"] = pc
         kw["convention"] = geometry.get("pc_convention", "bruker")
     else:
         kw["pc"] = det.pc
         kw["convention"] = "bruker"
     scan.detector = _detector(**kw)
-    scan.geometry_source = GEOMETRY_FROM_USER
+    if "pc" in geometry:
+        if not pc_is_plausible(scan.detector.pc):
+            raise MissingMetadataError("Invalid projection centre after conversion to Bruker coordinates.",
+                                       "Check the PC convention, units and detector distance.")
+        scan.geometry_source = GEOMETRY_FROM_USER
     scan.metadata["user_geometry"] = {
         k: (np.asarray(v).tolist() if isinstance(v, (list, tuple, np.ndarray)) else v)
         for k, v in geometry.items()
@@ -316,7 +320,7 @@ def _read_edax_h5(path: Path, info: FormatInfo, scan_group: str | None, lazy: bo
         source_path=str(path),
         dataset_path=f"{group}/EBSD/Data/Pattern",
     )
-    if not _pc_is_plausible(det.pc):
+    if not pc_is_plausible(det.pc):
         scan.geometry_source = GEOMETRY_MISSING
     return scan
 
@@ -406,6 +410,19 @@ def _read_emsoft(path: Path, info: FormatInfo, lazy: bool) -> ScanData:
         warnings.simplefilter("ignore")
         sig = kp.load(path, lazy=lazy)
     scan = _from_signal(sig, info, path, "EMData/EBSD/EBSDPatterns")
+    # kikuchipy 0.14 assumes the EMsoft 5 horizontal sign for every version.
+    # Convert the original offsets once, independently of the upstream detector PC.
+    with h5py.File(path, "r") as h:
+        version = str(_h5_scalar(h.get("EMheader/EBSD/Version"), "")).strip()
+        major = re.match(r"[vV]?(\d+)", version)
+        if not major or int(major[1]) < 4:
+            raise MissingMetadataError(f"Cannot determine the PC convention for EMsoft version {version!r}.")
+        convention = "emsoft4" if int(major[1]) == 4 else "emsoft"
+        nml = h["NMLparameters/EBSDNameList"]
+        offsets = [_h5_scalar(nml[key]) for key in ("xpc", "ypc", "L")]
+    det = scan.detector
+    det.pc = to_bruker(offsets, convention, DetectorShape(*det.shape, det.binning), det.px_size)
+    scan.metadata.update(emsoft_version=version, pc_convention=convention)
     scan.grid.grid_type = GRID_POINTS if scan.grid.nrows == 1 else scan.grid.grid_type
     if sig.xmap is not None:
         scan.vendor_euler_deg = np.rad2deg(sig.xmap.rotations.to_euler())
@@ -531,7 +548,18 @@ def load_scan(
     elif fmt == "oxford_ebsp":
         scan = _read_ebsp(p, info, lazy, str(companion) if companion else None)
         if companion:
-            comp = read_h5oina_companion(companion)
+            group = str(scan_group or "1")
+            try:
+                comp = read_h5oina_companion(companion, group)
+            except KeyError as exc:
+                raise MissingMetadataError(f"Missing H5OINA companion group or field in {group!r}: {exc}") from exc
+            grid = (scan.grid.nrows, scan.grid.ncols)
+            if comp["nav_shape"] != grid or (nav_shape is not None and tuple(nav_shape) != grid):
+                raise MissingMetadataError(
+                    f"EBSP grid {grid}, companion group {group!r} grid {comp['nav_shape']} "
+                    f"and requested shape {nav_shape} must agree."
+                )
+            scan.metadata["companion_group"] = group
             geometry = {**{k: comp[k] for k in ("pc", "pc_convention", "sample_tilt")}, **(geometry or {})}
     elif fmt == "edax_h5ebsd":
         scan = _read_edax_h5(p, info, scan_group, lazy)

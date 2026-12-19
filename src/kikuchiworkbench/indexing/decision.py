@@ -63,13 +63,17 @@ def decide(per_phase_best: np.ndarray, policy: DecisionPolicy,
     """
     s = np.asarray(per_phase_best, dtype=np.float64)
     n, n_ph = s.shape
+    complete = np.isfinite(s).all(axis=1)
+    # Rank available scores for diagnostics only. An incomplete row cannot win.
+    if not complete.all():
+        s = np.where(np.isfinite(s), s, np.nan)
     order = np.argsort(-s, axis=1, kind="stable")
     best_p = order[:, 0]
     best = np.take_along_axis(s, order[:, :1], axis=1)[:, 0]
     if n_ph > 1:
         ru_p = order[:, 1]
         ru = np.take_along_axis(s, order[:, 1:2], axis=1)[:, 0]
-        margin = best - ru
+        margin = np.subtract(best, ru, where=complete, out=np.full(n, np.nan))
         tie = margin <= policy.tie_tolerance
     else:
         ru_p = np.full(n, -1)
@@ -82,7 +86,7 @@ def decide(per_phase_best: np.ndarray, policy: DecisionPolicy,
     label = np.full(n, LABEL_INDEXED, dtype=np.int8)
     if n_ph > 1:
         label[(margin <= policy.ambiguity_margin) | tie] = LABEL_AMBIGUOUS
-    label[best < policy.min_score] = LABEL_UNINDEXED
+    label[~complete | (best < policy.min_score)] = LABEL_UNINDEXED
     label[low] = LABEL_LOW_SIGNAL
     if valid is not None:
         label[~np.asarray(valid, dtype=bool)] = LABEL_MISSING

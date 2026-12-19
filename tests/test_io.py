@@ -164,3 +164,68 @@ def test_fixture_round_trip(tmp_path):
     np.testing.assert_allclose(s2.detector.pc_average, s.detector.pc_average)
     t = read_fixture_truth(out)
     assert t["phase_names"] == ["a", "b"] and t["provenance"]["seed"] == 1
+
+
+def test_emsoft_reader_reference(kp_data_dir, tmp_path):
+    import shutil
+
+    import h5py
+    from orix.quaternion import Rotation
+
+    from kikuchiworkbench.demo import bundled_ni_master
+    from kikuchiworkbench.masters.importer import load_master
+
+    path = os.path.join(kp_data_dir, "emsoft_ebsd", "EBSD_TEST_Ni.h5")
+    scan = load_scan(path)
+    np.testing.assert_allclose(scan.detector.pc_average, [0.53125, 0.5 - 20 / 480, 0.625])
+    master = load_master(bundled_ni_master(), energy=20)
+    sim = master.signal.get_patterns(Rotation.from_euler(scan.vendor_euler_deg, degrees=True),
+                                     scan.detector, compute=True, show_progressbar=False)
+    assert np.corrcoef(scan.get_patterns(0, 1).ravel(), sim.data.ravel())[0, 1] > 0.9
+
+    # Synthetic version marker only. The stored intensities still come from EMsoft 4.
+    copy = shutil.copyfile(path, tmp_path / "version5.h5")
+    with h5py.File(copy, "r+") as h:
+        h["EMheader/EBSD/Version"][0] = b"5_0_0_0"
+    scan5 = load_scan(copy, lazy=True)
+    np.testing.assert_allclose(scan5.detector.pc_average, [0.46875, 0.5 - 20 / 480, 0.625])
+    assert scan5.metadata["emsoft_version"].startswith("5")
+
+
+def test_partial_and_invalid_geometry(tmp_path):
+    path = make_up(tmp_path / "test.up2", 6, version=3, nx=3, ny=2, dx=0.25, dy=0.25)
+    scan = load_scan(path, geometry={"tilt": 5})
+    assert scan.geometry_source.startswith("missing") and scan.detector.tilt == 5
+    for pc in ([0.5, 0.5, 0], [np.nan, 0.5, 0.6], [0.5, 0.5, np.inf], [[0.5, 0.5, 0.6]] * 2):
+        with pytest.raises(MissingMetadataError):
+            load_scan(path, geometry={"pc": pc})
+    valid = load_scan(path, geometry={"pc": [0.5, 0.4, 0.6]})
+    assert valid.geometry_source == "user"
+
+    from kikuchiworkbench.indexing.calibration import apply_calibration
+
+    scan.detector.pc = [0.5, 0.5, 0]
+    with pytest.raises(MissingMetadataError):
+        apply_calibration(valid, {"detector": scan.detector})
+
+
+def test_companion_group_and_grid(tmp_path, kp_data_dir):
+    import h5py
+
+    path = os.path.join(kp_data_dir, "oxford_binary", "patterns.ebsp")
+    comp = make_h5oina(tmp_path / "groups.h5oina", ny=3, nx=3, sy=60, sx=60, raw=False, processed=False)
+    with h5py.File(comp, "a") as h:
+        h.copy("1", "2")
+        h["2/EBSD/Data/Pattern Center X"][:] = 0.72
+    scan = load_scan(path, companion=comp, scan_group="2")
+    assert scan.detector.pc_average[0] == pytest.approx(0.72)
+    assert scan.metadata["companion_group"] == "2"
+    with pytest.raises(MissingMetadataError):
+        load_scan(path, companion=comp, scan_group="3")
+    with pytest.raises(MissingMetadataError):
+        load_scan(path, companion=comp, nav_shape=(1, 9))
+    with h5py.File(comp, "a") as h:
+        h["2/EBSD/Header/Y Cells"][0] = 1
+        h["2/EBSD/Header/X Cells"][0] = 9
+    with pytest.raises(MissingMetadataError):
+        load_scan(path, companion=comp, scan_group="2")

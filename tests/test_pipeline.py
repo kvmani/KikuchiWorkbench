@@ -40,6 +40,16 @@ def test_exact_grid_recovery(ni):
     assert np.all(mis < 0.5), mis  # exact grid points recovered up to symmetry
     assert np.all(r.decision.best_score > 0.99)
 
+    from kikuchiworkbench.demo import evaluate
+
+    assert evaluate(r, truth)["orientation_outliers_5deg"] == 0
+    # One incorrect orientation must be detected even with perfect phase recovery.
+    r.topk_quaternion[0][0, 0] = r.best_quaternion[0][1]
+    report = evaluate(r, truth)
+    assert report["phase_accuracy_of_all"] == 1
+    assert report["orientation_outliers_5deg"] == 1
+    assert report["max_misorientation_deg"] > 5
+
 
 def test_identical_masters_are_ambiguous(ni):
     path, m = ni
@@ -92,12 +102,13 @@ def test_fixture_end_to_end_with_job(tmp_path, ni):
     assert len(lines) == 9 and "phase_margin" in lines[0]
 
 
-def test_missing_geometry_fails_job(tmp_path, kp_data_dir, ni):
+@pytest.mark.parametrize("geometry", [None, {"tilt": 5}, {"pc": [0.5, 0.4, 0]}])
+def test_missing_geometry_fails_job(tmp_path, kp_data_dir, ni, geometry):
     import os
 
     path, _ = ni
     cfg = IndexingConfig.from_dict({
-        "scan": {"path": os.path.join(kp_data_dir, "oxford_binary", "patterns.ebsp")},
+        "scan": {"path": os.path.join(kp_data_dir, "oxford_binary", "patterns.ebsp"), "geometry": geometry},
         "phases": [path], "sampling": {"resolution_deg": RES}})
     with pytest.raises(MissingMetadataError):
         run_indexing_job(cfg, tmp_path / "jobs")

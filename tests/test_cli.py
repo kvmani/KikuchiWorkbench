@@ -40,6 +40,8 @@ def test_demo(tmp_path, capsys):
     out = capsys.readouterr().out
     assert rc == 0, out
     assert '"passed": true' in out
+    assert '"check": "offline workflow smoke test"' in out
+    assert '"orientation_outliers_5deg"' in out
 
 
 def test_index_config(tmp_path, capsys, kp_data_dir):

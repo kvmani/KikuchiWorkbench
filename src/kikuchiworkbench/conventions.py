@@ -160,3 +160,14 @@ def describe() -> dict:
         "rotation": dict(ROTATION_CONVENTION),
         "units": {"angles_export": "degrees", "length": "micrometre", "voltage": "kV"},
     }
+
+
+def pc_is_plausible(pc_bruker: np.ndarray) -> bool:
+    """Check the physical bounds used for imported, supplied and fitted PCs."""
+    pc = np.asarray(pc_bruker, dtype=float).reshape(-1, 3)
+    return bool(
+        pc.size > 0
+        and np.all(np.isfinite(pc))
+        and np.all(pc[:, 2] > 0.05)
+        and np.all(np.abs(pc[:, :2] - 0.5) < 1.5)
+    )

@@ -3,12 +3,14 @@
 Every run writes `config.json` (the exact configuration) and `outputs/manifest.json` (what actually happened,
 including automatic changes). Re-running `kwb index config.json` reproduces a run; compare the manifests.
 
+Rows with any non-finite phase score receive no phase assignment. Missing and low-signal labels retain priority.
+
 ## Configuration file (`kwb index run.yaml`)
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `scan.path` | – | scan file (relative paths are resolved against the config file) |
-| `scan.scan_group` | first with patterns | HDF5 scan group (H5OINA `1`, EDAX `Scan 1`) |
+| `scan.scan_group` | first with patterns, `1` for EBSP companions | HDF5 scan group (H5OINA `1`, EDAX `Scan 1`) |
 | `scan.prefer_raw` | `true` | H5OINA: read `Unprocessed Patterns` when present |
 | `scan.nav_shape`, `scan.step` | from file | map rows/cols and step (µm), required for UP v1 |
 | `scan.grid_type` | from file | `square`, `hexagonal` or `points` |

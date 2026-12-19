@@ -142,3 +142,14 @@ def test_signal_metric_separates_noise():
     struct = rng.poisson(np.repeat(bands, 5, 0)).astype(float)
     noise = rng.poisson(np.full((5, 40, 40), 100.0)).astype(float)
     assert signal_metric(struct).min() > 2 * signal_metric(noise).max()
+
+
+def test_incomplete_phase_scores_are_unindexed():
+    scores = np.array([[np.nan, np.nan], [.9, np.nan], [.9, -np.inf], [np.inf, .2], [.9, .2]])
+    with np.errstate(invalid="raise"):
+        d = decide(scores, DecisionPolicy())
+    assert d.label.tolist() == [LABEL_UNINDEXED] * 4 + [LABEL_INDEXED]
+    assert d.phase.tolist() == [-1, -1, -1, -1, 0]
+    assert np.isnan(d.margin[:4]).all()
+    d = decide([[np.nan], [np.inf], [-np.inf]], DecisionPolicy(), valid=[True, True, False])
+    assert d.label.tolist() == [LABEL_UNINDEXED, LABEL_UNINDEXED, LABEL_MISSING]

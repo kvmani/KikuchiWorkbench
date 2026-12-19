@@ -29,7 +29,13 @@ kwb demo
 
 This projects the EMsoft Ni master shipped with kikuchipy onto an off-centre detector with 36 known random
 orientations, adds background and Poisson noise, saves the scan as a fixture, re-imports it, indexes it on the
-CPU and checks the result against the ground truth. The job folder printed at the end contains:
+CPU and checks the result against the ground truth. The single-phase smoke test checks median angular error
+and correct phase labels. Individual orientations can still be wrong. `orientation_outliers_5deg` counts
+true-phase candidates with error above 5° or no finite error. A separate regression in
+`tests/test_pipeline.py::test_exact_grid_recovery` requires every clean on-grid orientation to match
+within 0.5° up to crystal symmetry and checks detection of a deliberately wrong orientation.
+
+The job folder printed at the end contains:
 
 | File | Content |
 | --- | --- |
